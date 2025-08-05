@@ -177,8 +177,8 @@ class OllamaBackend(LLMBackend):
         except:
             return False
     
-    def generate(self, prompt: str, max_tokens: int = 500, temperature: float = 0.7) -> str:
-        """Generate response using Ollama"""
+    def generate(self, prompt: str, max_tokens: int = 800, temperature: float = 0.7) -> str:
+        """Generate response using Ollama with optimized parameters for complete responses"""
         if not self.is_available():
             raise RuntimeError("Ollama not available")
         
@@ -189,14 +189,24 @@ class OllamaBackend(LLMBackend):
                 "stream": False,
                 "options": {
                     "num_predict": max_tokens,
-                    "temperature": temperature
-                }
+                    "temperature": temperature,
+                    "top_k": 40,  # Higher quality sampling
+                    "top_p": 0.9,  # Higher quality sampling
+                    "repeat_penalty": 1.05,  # Light penalty for quality
+                    "num_ctx": 4096,  # Larger context for better understanding
+                    "num_thread": 8,  # More threads for CPU processing
+                    "num_gpu": 0,  # Force CPU usage since GPU not available
+                    "seed": 42,  # Fixed seed for consistency
+                    "tfs_z": 0.8,  # Tail free sampling for speed
+                    "typical_p": 0.8  # Typical sampling for speed
+                },
+                "stop": ["\n\n\n", "###", "END", "STOP", "Human:", "Assistant:", "Patient:", "Doctor:"]
             }
             
             response = requests.post(
                 f"{self.api_url}/api/generate",
                 json=payload,
-                timeout=120
+                timeout=120  # Generous timeout for accuracy over speed
             )
             
             if response.status_code == 200:
@@ -205,6 +215,10 @@ class OllamaBackend(LLMBackend):
             else:
                 logger.error(f"Ollama API error: {response.status_code} - {response.text}")
                 raise RuntimeError(f"Ollama API error: {response.status_code}")
+                
+        except requests.exceptions.Timeout:
+            logger.error("❌ Ollama request timed out - prioritizing accuracy over speed")
+            raise RuntimeError("LLM generation timed out - please try again or check system resources")
                 
         except Exception as e:
             logger.error(f"Error generating response with Ollama: {e}")
@@ -257,7 +271,7 @@ class LocalLLM:
         else:
             raise ValueError(f"Unknown backend type: {self.backend_type}")
     
-    def generate_response(self, prompt: str, max_tokens: int = 500, temperature: float = 0.7) -> Dict[str, Any]:
+    def generate_response(self, prompt: str, max_tokens: int = 800, temperature: float = 0.7) -> Dict[str, Any]:
         """Generate a response with metadata"""
         
         start_time = time.time()
